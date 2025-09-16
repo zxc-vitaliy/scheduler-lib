@@ -1,0 +1,251 @@
+openapi: 3.0.3
+info:
+  title: DTTK Scheduler API
+  version: 1.0.0
+  description: REST API для регистрации и выдачи задач (enqueue/lease/ack/nack).
+
+servers:
+  - url: http://localhost:8080
+
+tags:
+  - name: tasks
+    description: Управление задачами
+
+paths:
+  /v1/tasks/enqueue:
+    post:
+      tags: [tasks]
+      summary: Зарегистрировать задачи
+      operationId: enqueue
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnqueueRequest'
+      responses:
+        '201':
+          description: IDs созданных задач
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnqueueResponse'
+        '400': { description: Неверный запрос }
+        '500': { description: Внутренняя ошибка }
+
+  /v1/tasks/lease:
+    post:
+      tags: [tasks]
+      summary: Получить батч задач в лизинг
+      operationId: lease
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LeaseRequest'
+      responses:
+        '200':
+          description: Список задач
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LeaseResponse'
+        '400': { description: Неверный запрос }
+        '500': { description: Внутренняя ошибка }
+
+  /v1/tasks/ack:
+    post:
+      tags: [tasks]
+      summary: Подтвердить успешную обработку задач
+      operationId: ack
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AckRequest'
+      responses:
+        '204': { description: Подтверждено }
+        '400': { description: Неверный запрос }
+        '500': { description: Внутренняя ошибка }
+
+  /v1/tasks/nack:
+    post:
+      tags: [tasks]
+      summary: Отрицательное подтверждение (ретрай/DEAD)
+      operationId: nack
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NackRequest'
+      responses:
+        '204': { description: Принято }
+        '400': { description: Неверный запрос }
+        '500': { description: Внутренняя ошибка }
+
+components:
+  schemas:
+
+    EnqueueRequest:
+      type: object
+      required: [tasks]
+      properties:
+        tasks:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/EnqueueTask'
+
+    EnqueueTask:
+      type: object
+      required: [type, priority, payload]
+      properties:
+        id:
+          type: string
+          format: uuid
+          nullable: true
+        type:
+          type: string
+        priority:
+          type: integer
+          format: int32
+          nullable: true
+          default: 0
+        maxAttempts:
+          type: integer
+          format: int32
+          nullable: true
+          default: 5
+        visibleAfter:
+          type: string
+          format: date-time
+          nullable: true
+        payload:
+          type: object
+          additionalProperties: true
+
+    EnqueueResponse:
+      type: object
+      required: [ids]
+      properties:
+        ids:
+          type: array
+          items:
+            type: string
+            format: uuid
+
+    LeaseRequest:
+      type: object
+      required: [workerId, batchSize, leaseTtlSec]
+      properties:
+        workerId:
+          type: string
+        batchSize:
+          type: integer
+          format: int32
+          minimum: 1
+        leaseTtlSec:
+          type: integer
+          format: int32
+          minimum: 1
+        filter:
+          allOf:
+            - $ref: '#/components/schemas/LeaseFilterDto'
+          nullable: true
+
+    LeaseFilterDto:
+      type: object
+      properties:
+        type:
+          type: array
+          items:
+            type: string
+          nullable: true
+
+    LeaseResponse:
+      type: object
+      required: [items]
+      properties:
+        blockedExists:
+          type: boolean
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/TaskDto'
+
+    TaskDto:
+      type: object
+      required: [taskId, type, priority, payloadJson, leaseId]
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        type:
+          type: string
+        priority:
+          type: integer
+          format: int32
+        payloadJson:
+          type: string
+        leaseId:
+          type: string
+          format: uuid
+
+    AckRequest:
+      type: object
+      required: [workerId, items]
+      properties:
+        workerId:
+          type: string
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/AckItemDto'
+
+    AckItemDto:
+      type: object
+      required: [taskId, leaseId]
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        leaseId:
+          type: string
+          format: uuid
+
+    NackRequest:
+      type: object
+      required: [workerId, items]
+      properties:
+        workerId:
+          type: string
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/NackItemDto'
+
+    NackItemDto:
+      type: object
+      required: [taskId, leaseId]
+      properties:
+        taskId:
+          type: string
+          format: uuid
+        leaseId:
+          type: string
+          format: uuid
+        errorCode:
+          type: string
+          nullable: true
+        errorMessage:
+          type: string
+          nullable: true
+        retryAt:
+          type: string
+          format: date-time
+          nullable: true
